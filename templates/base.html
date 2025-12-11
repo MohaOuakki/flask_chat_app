@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ title if title else "Chat Room" }}</title>
+    <link 
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" 
+      rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script 
+      src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js">
+    </script>
+    <script 
+      src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js">
+    </script>
+</head>
+
+<body style="background: linear-gradient(135deg, #f8f9fa, #e3f2fd); min-height: 100vh;">
+    
+
+    <!-- Content Wrapper -->
+    <div class="container py-4">
+        {% block content %}
+        {% endblock %}
+    </div>
+
+    <div class="theme-toggle-wrapper">
+    <button id="themeToggle" class="theme-btn">
+        🌙 Dark Mode
+    </button>
+    </div>
+
+    <script>
+    document.addEventListener("DOMContentLoaded", function () {
+        const toggle = document.getElementById("themeToggle");
+        const body = document.body;
+
+        function setDark() {
+        body.classList.add("dark-mode");
+        toggle.innerHTML = "☀️ Light Mode";
+        }
+
+        function setLight() {
+        body.classList.remove("dark-mode");
+        toggle.innerHTML = "🌙 Dark Mode";
+        }
+
+        if (localStorage.theme === "dark") setDark();
+
+        toggle.addEventListener("click", () => {
+        if (body.classList.contains("dark-mode")) {
+            localStorage.theme = "light";
+            setLight();
+        } else {
+            localStorage.theme = "dark";
+            setDark();
+        }
+        });
+    });
+    </script>
+
+</body>
+</html>

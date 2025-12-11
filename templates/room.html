@@ -1,0 +1,552 @@
+{% extends 'base.html' %} {% block content %}
+
+<div class="chat-container">
+  <div class="chat-card">
+    <div class="chat-header">
+      <div class="header-left">
+        <h4 class="chat-room-name">💬 Room: {{ code }}</h4>
+        <span
+          class="room-code-badge"
+          id="roomCodeBadge"
+          onclick="copyRoomCode()"
+          title="Click to copy room code"
+          >{{ code }}</span
+        >
+      </div>
+      <a href="/" class="btn btn-sm btn-outline-light rounded-pill">Leave</a>
+    </div>
+
+    <div class="chat-messages" id="messages">
+      {% for msg in messages %}
+      <div
+        class="message {% if msg.name == username %}self{% elif msg.name == 'SYSTEM' %}system{% else %}other{% endif %}"
+      >
+        {% if msg.name != 'SYSTEM' %}
+        <div class="message-avatar">{{ msg.name[0].upper() }}</div>
+        {% endif %}
+        <div class="message-content">
+          <span class="sender">{{ msg.name }}</span>
+          {% if msg.text %}
+          <span class="text">{{ msg.text }}</span>
+          {% elif msg.audio %}
+          <div class="voice-message">
+            <audio controls preload="metadata">
+              <source src="{{ msg.audio }}" type="audio/webm" />
+              <source src="{{ msg.audio }}" type="audio/mpeg" />
+              Your browser does not support the audio element.
+            </audio>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+      <div id="typing-indicator" class="typing-indicator" style="display: none">
+        <span class="typing-dots"></span>
+        <span id="typing-text"></span>
+      </div>
+    </div>
+
+    <!-- Voice Recorder Modal -->
+    <div
+      id="voiceRecorderModal"
+      class="voice-recorder-modal"
+      style="display: none"
+    >
+      <div class="voice-recorder-container">
+        <div class="voice-recorder-header">
+          <h5>Voice Recorder</h5>
+          <button class="close-recorder" onclick="closeVoiceRecorder()">
+            &times;
+          </button>
+        </div>
+        <div class="voice-recorder-body">
+          <div class="recorder-timer" id="recorderTimer">00:00</div>
+          <div class="recorder-waveform" id="recorderWaveform">
+            <div class="wave-bar"></div>
+            <div class="wave-bar"></div>
+            <div class="wave-bar"></div>
+            <div class="wave-bar"></div>
+            <div class="wave-bar"></div>
+          </div>
+          <div
+            class="recorder-preview"
+            id="recorderPreview"
+            style="display: none"
+          >
+            <audio id="previewAudio" controls></audio>
+          </div>
+        </div>
+        <div class="voice-recorder-controls">
+          <button
+            id="playRecordBtn"
+            class="recorder-btn play-btn"
+            onclick="playRecording()"
+            style="display: none"
+          >
+            ▶️ Play
+          </button>
+          <button
+            id="recordBtn"
+            class="recorder-btn record-btn-main"
+            onclick="toggleRecording()"
+          >
+            🎤 Record
+          </button>
+          <button
+            id="stopRecordBtn"
+            class="recorder-btn stop-btn"
+            onclick="stopRecording()"
+            style="display: none"
+          >
+            ⏹ Stop
+          </button>
+          <button
+            id="sendRecordBtn"
+            class="recorder-btn send-btn"
+            onclick="sendRecording()"
+            style="display: none"
+          >
+            📤 Send
+          </button>
+          <button
+            id="reRecordBtn"
+            class="recorder-btn re-record-btn"
+            onclick="reRecord()"
+            style="display: none"
+          >
+            🔄 Record Again
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <form
+      id="message-form"
+      class="chat-input-area"
+      onsubmit="sendMessage(event)"
+    >
+      <button
+        type="button"
+        id="voiceBtn"
+        class="voice-btn"
+        onclick="openVoiceRecorder()"
+        title="Record voice message"
+      >
+        🎤
+      </button>
+      <input
+        type="text"
+        id="message"
+        class="form-control"
+        placeholder="Type your message..."
+        autocomplete="off"
+        oninput="handleTyping()"
+        onkeydown="handleKeyDown(event)"
+      />
+      <button class="btn btn-primary px-4 send-btn-main" type="submit">
+        Send
+      </button>
+    </form>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+  const socket = io();
+  const messageBox = document.getElementById("messages");
+  const myName = "{{ username }}";
+  let typingTimeout;
+  let isTyping = false;
+
+  // Debug socket connection
+  socket.on("connect", () => {
+    console.log("Socket connected successfully");
+    console.log("Socket ID:", socket.id);
+  });
+
+  socket.on("connect_error", (error) => {
+    console.error("Socket connection error:", error);
+    alert("Connection error. Please refresh the page.");
+  });
+
+  socket.on("disconnect", (reason) => {
+    console.log("Socket disconnected:", reason);
+  });
+
+  // Scroll to bottom on page load
+  window.addEventListener("load", () => {
+    setTimeout(() => {
+      messageBox.scrollTop = messageBox.scrollHeight;
+    }, 100);
+  });
+
+  // Also scroll when DOM is ready
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => {
+      setTimeout(() => {
+        messageBox.scrollTop = messageBox.scrollHeight;
+      }, 100);
+    });
+  } else {
+    setTimeout(() => {
+      messageBox.scrollTop = messageBox.scrollHeight;
+    }, 100);
+  }
+
+  // Typing indicator functionality
+  function handleTyping() {
+    if (!isTyping) {
+      isTyping = true;
+      socket.emit("typing", { typing: true });
+    }
+
+    clearTimeout(typingTimeout);
+    typingTimeout = setTimeout(() => {
+      isTyping = false;
+      socket.emit("typing", { typing: false });
+    }, 1000);
+  }
+
+  function handleKeyDown(event) {
+    if (event.key === "Enter") {
+      if (isTyping) {
+        socket.emit("typing", { typing: false });
+        isTyping = false;
+      }
+    }
+  }
+
+  socket.on("typing_status", (data) => {
+    const typingIndicator = document.getElementById("typing-indicator");
+    const typingText = document.getElementById("typing-text");
+    const users = data.typing_users || [];
+
+    if (users.length > 0) {
+      const names = users.join(", ");
+      typingText.textContent = `${names} ${
+        users.length === 1 ? "is" : "are"
+      } typing...`;
+      typingIndicator.style.display = "flex";
+    } else {
+      typingIndicator.style.display = "none";
+    }
+    messageBox.scrollTop = messageBox.scrollHeight;
+  });
+
+  function addMessage(name, text) {
+    if (!text || !text.trim()) return;
+
+    const div = document.createElement("div");
+
+    if (name === "SYSTEM") div.className = "message system";
+    else if (name === myName) div.className = "message self";
+    else div.className = "message other";
+
+    if (name !== "SYSTEM") {
+      div.innerHTML = `
+        <div class="message-avatar">${name[0].toUpperCase()}</div>
+        <div class="message-content">
+          <span class="sender">${escapeHtml(name)}</span>
+          <span class="text">${escapeHtml(text)}</span>
+        </div>
+      `;
+    } else {
+      div.innerHTML = `
+        <div class="message-content">
+          <span class="sender">${name}</span>
+          <span class="text">${escapeHtml(text)}</span>
+        </div>
+      `;
+    }
+
+    messageBox.appendChild(div);
+    // Ensure scroll happens after DOM update
+    setTimeout(() => {
+      messageBox.scrollTop = messageBox.scrollHeight;
+    }, 10);
+  }
+
+  function escapeHtml(text) {
+    const div = document.createElement("div");
+    div.textContent = text;
+    return div.innerHTML;
+  }
+
+  socket.on("receive_message", (data) => {
+    // Only add message if it's not from us (we already added it when sending)
+    if (data.text && data.name !== myName) {
+      addMessage(data.name, data.text);
+    }
+  });
+
+  function sendMessage(e) {
+    e.preventDefault();
+    const input = document.getElementById("message");
+    const messageText = input.value.trim();
+
+    if (!messageText) return;
+
+    if (isTyping) {
+      socket.emit("typing", { typing: false });
+      isTyping = false;
+    }
+
+    // Add message to UI immediately for sender
+    addMessage(myName, messageText);
+
+    // Send to server
+    socket.emit("send_message", { text: messageText });
+    input.value = "";
+  }
+
+  // Voice Recorder Functionality
+  let mediaRecorder;
+  let audioChunks = [];
+  let isRecording = false;
+  let recordingTimer = null;
+  let recordingStartTime = null;
+  let recordedBlob = null;
+  let audioStream = null;
+
+  function openVoiceRecorder() {
+    document.getElementById("voiceRecorderModal").style.display = "flex";
+    resetRecorder();
+  }
+
+  function closeVoiceRecorder() {
+    if (isRecording) {
+      stopRecording();
+    }
+    document.getElementById("voiceRecorderModal").style.display = "none";
+    resetRecorder();
+  }
+
+  function resetRecorder() {
+    isRecording = false;
+    recordedBlob = null;
+    document.getElementById("recorderTimer").textContent = "00:00";
+    document.getElementById("recorderPreview").style.display = "none";
+    document.getElementById("recordBtn").style.display = "inline-block";
+    document.getElementById("stopRecordBtn").style.display = "none";
+    document.getElementById("playRecordBtn").style.display = "none";
+    document.getElementById("sendRecordBtn").style.display = "none";
+    document.getElementById("reRecordBtn").style.display = "none";
+    document.getElementById("recorderWaveform").style.display = "flex";
+    document.getElementById("previewAudio").src = "";
+
+    if (recordingTimer) {
+      clearInterval(recordingTimer);
+      recordingTimer = null;
+    }
+
+    if (audioStream) {
+      audioStream.getTracks().forEach((track) => track.stop());
+      audioStream = null;
+    }
+  }
+
+  async function toggleRecording() {
+    if (!isRecording) {
+      await startRecording();
+    } else {
+      stopRecording();
+    }
+  }
+
+  async function startRecording() {
+    try {
+      audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+      mediaRecorder = new MediaRecorder(audioStream, {
+        mimeType: "audio/webm;codecs=opus",
+      });
+      audioChunks = [];
+
+      mediaRecorder.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          audioChunks.push(event.data);
+        }
+      };
+
+      mediaRecorder.onerror = (event) => {
+        console.error("Recording error:", event.error);
+        stopRecording();
+        alert("An error occurred while recording. Please try again.");
+      };
+
+      mediaRecorder.onstop = () => {
+        if (audioChunks.length > 0) {
+          recordedBlob = new Blob(audioChunks, { type: "audio/webm" });
+          const url = URL.createObjectURL(recordedBlob);
+          document.getElementById("previewAudio").src = url;
+          document.getElementById("recorderPreview").style.display = "block";
+          document.getElementById("recorderWaveform").style.display = "none";
+
+          // Show send and play buttons after blob is created
+          document.getElementById("playRecordBtn").style.display =
+            "inline-block";
+          document.getElementById("sendRecordBtn").style.display =
+            "inline-block";
+          document.getElementById("reRecordBtn").style.display = "inline-block";
+        }
+        if (audioStream) {
+          audioStream.getTracks().forEach((track) => track.stop());
+          audioStream = null;
+        }
+      };
+
+      mediaRecorder.start(100);
+      isRecording = true;
+      recordingStartTime = Date.now();
+
+      document.getElementById("recordBtn").style.display = "none";
+      document.getElementById("stopRecordBtn").style.display = "inline-block";
+      document.getElementById("recorderWaveform").classList.add("recording");
+
+      // Start timer
+      recordingTimer = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - recordingStartTime) / 1000);
+        const minutes = Math.floor(elapsed / 60);
+        const seconds = elapsed % 60;
+        document.getElementById("recorderTimer").textContent = `${String(
+          minutes
+        ).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+      }, 100);
+    } catch (error) {
+      console.error("Error accessing microphone:", error);
+      alert(
+        "Unable to access microphone. Please check your permissions and try again."
+      );
+      resetRecorder();
+    }
+  }
+
+  function stopRecording() {
+    if (mediaRecorder && isRecording) {
+      try {
+        mediaRecorder.stop();
+      } catch (error) {
+        console.error("Error stopping recording:", error);
+      }
+    }
+    isRecording = false;
+    document.getElementById("recorderWaveform").classList.remove("recording");
+
+    if (recordingTimer) {
+      clearInterval(recordingTimer);
+      recordingTimer = null;
+    }
+
+    document.getElementById("stopRecordBtn").style.display = "none";
+    // Buttons will be shown in mediaRecorder.onstop after blob is created
+  }
+
+  function playRecording() {
+    const audio = document.getElementById("previewAudio");
+    audio.play();
+  }
+
+  async function reRecord() {
+    resetRecorder();
+    // Small delay to ensure reset completes
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await startRecording();
+  }
+
+  function sendRecording() {
+    if (!recordedBlob) {
+      console.error("No recorded blob available");
+      alert("No recording available. Please record again.");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (reader.result) {
+        socket.emit("voice", { audio: reader.result });
+        addVoiceMessage(myName, reader.result, true);
+        closeVoiceRecorder();
+      } else {
+        console.error("Failed to read audio blob");
+        alert("Failed to process recording. Please try again.");
+      }
+    };
+    reader.onerror = () => {
+      console.error("Error reading audio blob");
+      alert("Error processing recording. Please try again.");
+    };
+    reader.readAsDataURL(recordedBlob);
+  }
+
+  function addVoiceMessage(name, base64Audio, isSelf = false) {
+    const div = document.createElement("div");
+
+    if (name === "SYSTEM") {
+      div.className = "message system";
+      div.innerHTML = `
+        <div class="message-content">
+          <span class="sender">${name}</span>
+        </div>
+      `;
+    } else if (name === myName || isSelf) {
+      div.className = "message self";
+      div.innerHTML = `
+        <div class="message-avatar">${name[0].toUpperCase()}</div>
+        <div class="message-content">
+          <span class="sender">${name}</span>
+          <div class="voice-message">
+            <audio controls preload="metadata">
+              <source src="${base64Audio}" type="audio/webm">
+              <source src="${base64Audio}" type="audio/mpeg">
+              Your browser does not support the audio element.
+            </audio>
+          </div>
+        </div>
+      `;
+    } else {
+      div.className = "message other";
+      div.innerHTML = `
+        <div class="message-avatar">${name[0].toUpperCase()}</div>
+        <div class="message-content">
+          <span class="sender">${name}</span>
+          <div class="voice-message">
+            <audio controls preload="metadata">
+              <source src="${base64Audio}" type="audio/webm">
+              <source src="${base64Audio}" type="audio/mpeg">
+              Your browser does not support the audio element.
+            </audio>
+          </div>
+        </div>
+      `;
+    }
+
+    messageBox.appendChild(div);
+    // Ensure scroll happens after DOM update
+    setTimeout(() => {
+      messageBox.scrollTop = messageBox.scrollHeight;
+    }, 10);
+  }
+
+  socket.on("voice", (data) => {
+    if (data.name !== myName) {
+      addVoiceMessage(data.name, data.audio);
+    }
+  });
+
+  // Copy room code functionality
+  function copyRoomCode() {
+    const code = "{{ code }}";
+    navigator.clipboard.writeText(code).then(() => {
+      const badge = document.getElementById("roomCodeBadge");
+      const originalText = badge.textContent;
+      badge.textContent = "Copied!";
+      badge.style.background = "#28a745";
+      setTimeout(() => {
+        badge.textContent = originalText;
+        badge.style.background = "";
+      }, 2000);
+    });
+  }
+</script>
+
+{% endblock %}

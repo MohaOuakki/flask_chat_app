@@ -1,0 +1,113 @@
+{% extends 'base.html' %} {% block content %}
+<div class="chatroom-container">
+  <div class="chatroom-card">
+    <h3 class="chatroom-title">💬 Welcome to Chat Room</h3>
+    <p class="text-center text-muted mb-4" style="font-size: 0.95rem">
+      Connect with friends and start chatting instantly
+    </p>
+
+    <form method="post" action="" onsubmit="return validateForm(event)">
+      <div class="mb-3">
+        <label for="name" class="form-label fw-semibold">Your Name</label>
+        <input
+          type="text"
+          class="form-control text-center"
+          id="name"
+          name="name"
+          placeholder="Enter your name"
+          value="{{ name }}"
+          required
+          autofocus
+        />
+      </div>
+
+      <div class="mb-3">
+        <label for="code" class="form-label fw-semibold">Room Code</label>
+        <input
+          type="text"
+          class="form-control text-center"
+          id="code"
+          name="code"
+          placeholder="Enter room code to join (e.g., ABCD)"
+          value="{{ code }}"
+          pattern="[A-Za-z0-9]{0,10}"
+          title="Room code (letters and numbers only, max 10 characters)"
+          style="text-transform: uppercase"
+          maxlength="10"
+          oninput="this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, '')"
+        />
+        <small
+          class="form-text text-muted mt-2 d-block text-center"
+          style="font-size: 0.85rem"
+        >
+          Leave empty if creating a new room
+        </small>
+      </div>
+
+      <div
+        class="text-center mt-4 d-flex justify-content-center gap-3 flex-wrap"
+      >
+        <button
+          type="submit"
+          class="btn btn-primary rounded-pill px-5 py-2"
+          name="join"
+          value="join"
+        >
+          🔗 Join Room
+        </button>
+
+        <button
+          type="submit"
+          class="btn btn-primary rounded-pill px-5 py-2"
+          name="create"
+          value="create"
+        >
+          ➕ Create Room
+        </button>
+      </div>
+
+      {% if error %}
+      <div
+        class="alert alert-danger text-center mt-4 rounded-pill py-2"
+        style="border-radius: 20px !important"
+      >
+        <strong>⚠️</strong> {{ error }}
+      </div>
+      {% endif %}
+    </form>
+  </div>
+</div>
+
+<script>
+  function validateForm(event) {
+    const nameInput = document.getElementById("name");
+    const codeInput = document.getElementById("code");
+    const joinButton = event.submitter;
+
+    // Normalize code to uppercase
+    if (codeInput.value) {
+      codeInput.value = codeInput.value.toUpperCase().trim();
+    }
+
+    // If joining, code is required
+    if (joinButton && joinButton.name === "join" && !codeInput.value.trim()) {
+      event.preventDefault();
+      alert("Please enter a room code to join.");
+      codeInput.focus();
+      return false;
+    }
+
+    return true;
+  }
+
+  // Auto-uppercase room code as user types
+  document.addEventListener("DOMContentLoaded", function () {
+    const codeInput = document.getElementById("code");
+    if (codeInput) {
+      codeInput.addEventListener("input", function () {
+        this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      });
+    }
+  });
+</script>
+{% endblock %}
